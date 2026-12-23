@@ -1,0 +1,43 @@
+name: Update profile banner
+
+on:
+  schedule:
+    - cron: '23 * * * *'      # every hour, away from the busy start of the hour
+  workflow_dispatch:          # adds a "Run workflow" button on the Actions tab
+  push:
+    branches: [main]
+    paths:
+      - scripts/update_banner.py
+      - .github/workflows/update-banner.yml
+
+permissions:
+  contents: write             # only to save the new pictures in this repository
+
+concurrency:
+  group: update-banner
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Draw the banner from live GitHub stats
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/update_banner.py
+
+      - name: Save it if anything changed
+        run: |
+          git add assets
+          if git diff --cached --quiet; then
+            echo "Already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update profile banner"
+          git push
