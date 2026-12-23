@@ -174,26 +174,64 @@ def full(keys, dur):
     return keys
 
 
+_anim_id = 0
+_keyframes_css = []
+
+
+def _next_anim(prefix):
+    global _anim_id
+    _anim_id += 1
+    return f'{prefix}{_anim_id}'
+
+
+def _pct(t, dur):
+    return f'{(t / dur * 100):.2f}'.rstrip('0').rstrip('.') + '%'
+
+
 def move(inner, keys, dur, kind='translate'):
-    """Wrap inner in a group whose transform follows keys [(time, value...)]."""
+    """Wrap inner in a group whose transform follows keys [(time, value...)].
+    Emits CSS @keyframes animation instead of SMIL for broader GitHub mobile support."""
     keys = full(keys, dur)
     if FREEZE is not None:
         return f'<g transform="{kind}({" ".join(f(float(v)) for v in value_at(keys, dur, FREEZE))})">{inner}</g>'
-    vals = ';'.join(' '.join(f'{v:.3f}'.rstrip('0').rstrip('.') if kind == 'scale' else f(float(v)) for v in k[1:]) for k in keys)
-    times = ';'.join(f'{k[0] / dur:.4f}'.rstrip('0').rstrip('.') or '0' for k in keys)
-    first = ' '.join(f(float(v)) for v in keys[0][1:])
-    return f'<g transform="{kind}({first})">{inner}<animateTransform attributeName="transform" type="{kind}" dur="{f(dur)}s" repeatCount="indefinite" values="{vals}" keyTimes="{times}"/></g>'
+    name = _next_anim('mv')
+    frames = []
+    for k in keys:
+        pct = _pct(k[0], dur)
+        if kind == 'translate':
+            frames.append(f'{pct}{{transform:translate({f(k[1])}px,{f(k[2])}px)}}')
+        elif kind == 'rotate':
+            angle = k[1]
+            if len(k) > 2 and (k[2] != 0 or k[3] != 0):
+                cx, cy = k[2], k[3]
+                frames.append(f'{pct}{{transform:translate({f(cx)}px,{f(cy)}px) rotate({f(angle)}deg) translate({f(-cx)}px,{f(-cy)}px)}}')
+            else:
+                frames.append(f'{pct}{{transform:rotate({f(angle)}deg)}}')
+        elif kind == 'scale':
+            frames.append(f'{pct}{{transform:scale({f(k[1])})}}')
+    body = ''.join(frames)
+    _keyframes_css.append(f'@keyframes {name}{{{body}}}')
+    first = keys[0]
+    if kind == 'translate':
+        initial = f'translate({f(first[1])}px,{f(first[2])}px)'
+    elif kind == 'rotate':
+        initial = f'rotate({f(first[1])}deg)'
+    else:
+        initial = f'scale({f(first[1])})'
+    return f'<g style="transform:{initial};animation:{name} {f(dur)}s linear infinite;transform-origin:0 0">{inner}</g>'
 
 
 def fade(inner, keys, dur):
-    """Like move, for opacity."""
+    """Like move, for opacity. Emits CSS @keyframes instead of SMIL."""
     keys = full(keys, dur)
     if FREEZE is not None:
         v = value_at(keys, dur, FREEZE)[0]
         return f'<g opacity="{v:.2f}">{inner}</g>' if v > .01 else ''
-    vals = ';'.join(f(float(k[1])) for k in keys)
-    times = ';'.join(f'{k[0] / dur:.4f}'.rstrip('0').rstrip('.') or '0' for k in keys)
-    return f'<g opacity="{f(float(keys[0][1]))}">{inner}<animate attributeName="opacity" dur="{f(dur)}s" repeatCount="indefinite" values="{vals}" keyTimes="{times}"/></g>'
+    name = _next_anim('fd')
+    frames = [f'{_pct(k[0], dur)}{{opacity:{f(float(k[1]))}}}' for k in keys]
+    body = ''.join(frames)
+    _keyframes_css.append(f'@keyframes {name}{{{body}}}')
+    return f'<g style="opacity:{f(float(keys[0][1]))};animation:{name} {f(dur)}s linear infinite">{inner}</g>'
 
 
 # ---------- the car ----------
@@ -372,12 +410,17 @@ def panel(d, w, y, phone):
 
 
 def banner(d, phone):
+    global _anim_id, _keyframes_css
+    _anim_id = 0
+    _keyframes_css = []
     inner, w, h, defs = scene(d, phone)
     full_h = h + (172 if phone else 64)
     facts = ', '.join((f'{d.total} {plural(d.total, "contribution")} in the past year', f'best day {d.best} on {d.best_date.title()}', f'{d.active} active {plural(d.active, "day")}',
                        f'longest streak {d.streak} {plural(d.streak, "day")}', f'{d.pulls} pull {plural(d.pulls, "request")} opened', f'{d.repos} public {plural(d.repos, "project")}'))
+    style = f'<style>{"".join(_keyframes_css)}</style>' if _keyframes_css else ''
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {full_h}" width="{w}" height="{full_h}" role="img" aria-labelledby="t d" font-family="{FONT}">'
             f'<title id="t">Midnight cruise</title><desc id="d">A blue sports car drives a coast road at night. Across the bay is a skyline of the last 14 weeks, where each tower is one week of GitHub contributions. {facts}.</desc>'
+            f'{style}'
             f'<defs>{defs}<clipPath id="card"><rect width="{w}" height="{full_h}" rx="14"/></clipPath><clipPath id="scene"><rect width="{w}" height="{h}"/></clipPath></defs>'
             f'<g clip-path="url(#card)"><g clip-path="url(#scene)">{inner}</g>{panel(d, w, h, phone)}</g></svg>\n')
 
