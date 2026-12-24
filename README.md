@@ -15,6 +15,6 @@
 
 - Cybersecurity graduate from Lasell University (May 2026), with a minor in Entrepreneurship
 - I build security and privacy tools, mostly in Python
-- Interested in AI security, local AI, threat intelligence and online privacy
+- Interested in AI agent security, local AI, vulnerability management and online privacy
 
 [Website](https://matthewrfrazer.com) · [LinkedIn](https://www.linkedin.com/in/matthew-frazer-5961602a0/)
