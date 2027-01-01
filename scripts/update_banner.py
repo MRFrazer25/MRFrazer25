@@ -7,7 +7,7 @@ Each tower is one week of contributions, for the last 14 weeks. Only public repo
 GitHub's answer is missing something the script stops, so the last good banner stays up.
 It uses only the Python standard library.
 """
-import datetime, html, http.client, json, math, os, pathlib, random, sys, time, urllib.error, urllib.request
+import datetime, html, http.client, json, math, os, pathlib, random, re, sys, time, urllib.error, urllib.request
 import xml.etree.ElementTree
 
 LOGIN = 'MRFrazer25'
@@ -46,7 +46,7 @@ def fetch():
 
 def check(raw, today):
     """Stop here if the answer is incomplete or old, so a bad reply never replaces a good banner."""
-    # the banner still works without a latest release, it only leaves that road sign out
+    # a failed release lookup is fine, Stats handles it
     errors = [e for e in raw.get('errors') or [] if 'latestRelease' not in (e.get('path') or [])]
     if errors or not (raw.get('data') or {}).get('user'):
         sys.exit(f"GitHub returned an error: {raw.get('errors')}")
@@ -86,6 +86,11 @@ class Stats:
         released = [r for r in repos if r['latestRelease']]
         newest = max(released, key=lambda r: r['latestRelease']['publishedAt'] or '') if released else None
         self.release = cut(f"{newest['name']} {newest['latestRelease']['tagName']}") if newest else ''
+        # check() only lets a failed release lookup through. If it was for the project on the sign, keep the sign as it is
+        nodes, shown = user['repositories']['nodes'], shown_release()
+        failed = [nodes[i]['name'] for e in raw.get('errors') or [] for i in e['path'] if isinstance(i, int)]
+        if shown.split(' ')[0] in failed:
+            self.release = shown
         self.updated = cut(max(repos, key=lambda r: r['pushedAt'] or '')['name']) if repos else ''
 
     @staticmethod
@@ -97,6 +102,13 @@ class Stats:
         # a week that crosses two months belongs to the month that has at least 4 of its 7 days
         return {'start': a, 'span': f'{a}-{end.day}' if start.month == end.month else f'{a}-{b}',
                 'month': (start + datetime.timedelta(days=3)).strftime('%B').upper(), 'sum': sum(d['contributionCount'] for d in days)}
+
+
+def shown_release():
+    """The latest release named on the current banner."""
+    banner = OUT / 'midnight-cruise.svg'
+    found = re.search(r'LATEST RELEASE</text><text[^>]*>([^<]+)<', banner.read_text(encoding='utf-8')) if banner.exists() else None
+    return html.unescape(found[1]) if found else ''
 
 
 def short(date):
